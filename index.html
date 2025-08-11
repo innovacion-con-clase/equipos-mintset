@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Herramienta de Votación de Proyectos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f2f5;
+        }
+        .star-rating .fa-star {
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+        #login-overlay {
+            background-color: rgba(0, 0, 0, 0.75);
+        }
+        .toast {
+            visibility: hidden;
+            min-width: 250px;
+            margin-left: -125px;
+            background-color: #333;
+            color: #fff;
+            text-align: center;
+            border-radius: 8px;
+            padding: 16px;
+            position: fixed;
+            z-index: 100;
+            left: 50%;
+            bottom: 30px;
+            opacity: 0;
+            transition: visibility 0s, opacity 0.5s linear;
+        }
+        .toast.show {
+            visibility: visible;
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <!-- Login Overlay -->
+    <div id="login-overlay" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-sm p-8 rounded-xl shadow-2xl text-center">
+            <h2 class="text-2xl font-bold mb-2">Bienvenido</h2>
+            <p class="text-gray-600 mb-6">Por favor, selecciona tu nombre para poder votar y calificar.</p>
+            <form id="login-form">
+                <select id="participant-select" class="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="">Cargando participantes...</option>
+                </select>
+                <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition">
+                    Ingresar
+                </button>
+                 <button type="button" id="cancel-login-btn" class="w-full mt-2 text-gray-500 hover:text-gray-700">Cancelar</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="main-content" class="container mx-auto p-4 md:p-8">
+        <!-- Título y User Info -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-900">Plataforma de Pitches</h1>
+            <p class="text-gray-600 mt-2">Registra proyectos, vota y califica en tiempo real.</p>
+            
+            <div id="login-prompt" class="mt-4">
+                <button id="show-login-btn" class="bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition">
+                    Iniciar Sesión para Votar y Calificar
+                </button>
+            </div>
+
+            <div id="user-info" class="mt-4 text-sm hidden">
+                <span class="text-gray-500">Votando como:</span>
+                <span id="current-participant-name" class="font-bold text-indigo-700"></span>
+                <button id="logout-btn" class="ml-2 text-indigo-500 hover:underline text-xs">(Cambiar de usuario)</button>
+            </div>
+        </div>
+
+        <!-- Formulario para Añadir Proyectos -->
+        <div class="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-lg mb-8">
+            <h2 class="text-2xl font-semibold mb-4 text-center">Matricular Nuevo Proyecto</h2>
+            <form id="add-project-form" class="space-y-4">
+                <div>
+                    <label for="project-name" class="block text-sm font-medium text-gray-700">Nombre del Proyecto</label>
+                    <input type="text" id="project-name" required class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label for="team-name" class="block text-sm font-medium text-gray-700">Nombre del Equipo</label>
+                    <input type="text" id="team-name" required class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition">
+                    Añadir Proyecto
+                </button>
+            </form>
+        </div>
+
+        <!-- Contenedor de Proyectos -->
+        <div id="projects-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <!-- Las tarjetas de proyectos se insertarán aquí -->
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+
+
+    <script type="module">
+        // =================================================================================
+        // ¡¡¡IMPORTANTE!!! REGLAS DE SEGURIDAD DE FIREBASE
+        // Para que esta aplicación funcione, DEBES actualizar las reglas de seguridad
+        // de tu base de datos Firestore. El error "Missing or insufficient permissions"
+        // se debe a que las reglas no coinciden con lo que el código espera.
+        //
+        // 1. Ve a tu proyecto en la Consola de Firebase.
+        // 2. En el menú de la izquierda, ve a: Compilación > Firestore Database.
+        // 3. Selecciona la pestaña "Reglas".
+        // 4. Borra todo el contenido y pega las siguientes reglas EXACTAMENTE:
+        /*
+            rules_version = '2';
+            service cloud.firestore {
+              match /databases/{database}/documents {
+                // Permite el acceso a la colección "projects"
+                match /projects/{projectId=**} {
+                  allow read, write: if request.auth != null;
+                }
+              }
+            }
+        */
+        // 5. Haz clic en "Publicar".
+        // Este cambio es CRUCIAL para resolver el error de permisos.
+        // =================================================================================
+
+        // Importaciones de Firebase
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, collection, addDoc, onSnapshot, updateDoc, increment, arrayUnion, deleteDoc, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Configuración Global ---
+        const PROJECTS_PATH = "projects"; // Ruta simplificada y estándar para la colección
+        let db;
+        let currentParticipant = null;
+        let allProjects = [];
+
+        // --- Elementos del DOM ---
+        const loginOverlay = document.getElementById('login-overlay');
+        const loginForm = document.getElementById('login-form');
+        const participantSelect = document.getElementById('participant-select');
+        const cancelLoginBtn = document.getElementById('cancel-login-btn');
+        const loginPrompt = document.getElementById('login-prompt');
+        const showLoginBtn = document.getElementById('show-login-btn');
+        const userInfo = document.getElementById('user-info');
+        const currentParticipantNameEl = document.getElementById('current-participant-name');
+        const logoutBtn = document.getElementById('logout-btn');
+        const projectsContainer = document.getElementById('projects-container');
+
+        // --- Funciones de Utilidad ---
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        // --- Lógica de Renderizado ---
+        function renderAllCards() {
+            projectsContainer.innerHTML = '';
+            const sortedProjects = allProjects.sort((a, b) => (b.createdAt?.toDate() || 0) - (a.createdAt?.toDate() || 0));
+            sortedProjects.forEach(project => {
+                projectsContainer.appendChild(createProjectCard(project));
+            });
+        }
+
+        // --- Lógica de Autenticación y UI ---
+        
+        async function showLoginScreen() {
+            try {
+                const allParticipants = new Set();
+                allProjects.forEach(project => {
+                    if (project.participants && project.participants.length > 0) {
+                        project.participants.forEach(p => allParticipants.add(p));
+                    }
+                });
+
+                if (allParticipants.size === 0) {
+                    participantSelect.innerHTML = '<option value="">No hay participantes registrados</option>';
+                } else {
+                    participantSelect.innerHTML = '<option value="" disabled selected>Selecciona tu nombre</option>';
+                    const sortedParticipants = Array.from(allParticipants).sort();
+                    sortedParticipants.forEach(p => {
+                        const option = document.createElement('option');
+                        option.value = p;
+                        option.textContent = p;
+                        participantSelect.appendChild(option);
+                    });
+                }
+                
+                loginOverlay.classList.remove('hidden');
+                loginOverlay.classList.add('flex');
+
+            } catch (error) {
+                console.error("Error preparando la pantalla de login: ", error);
+                participantSelect.innerHTML = '<option value="">Error al cargar</option>';
+            }
+        }
+        
+        function login(participantName) {
+            currentParticipant = participantName;
+            localStorage.setItem(`pitch_app_participant_equipos-3e38c`, participantName);
+            currentParticipantNameEl.textContent = participantName;
+            
+            userInfo.classList.remove('hidden');
+            loginPrompt.classList.add('hidden');
+
+            loginOverlay.classList.add('hidden');
+            loginOverlay.classList.remove('flex');
+            renderAllCards();
+        }
+
+        function logout() {
+            currentParticipant = null;
+            localStorage.removeItem(`pitch_app_participant_equipos-3e38c`);
+            
+            userInfo.classList.add('hidden');
+            loginPrompt.classList.remove('hidden');
+
+            renderAllCards();
+        }
+
+        // --- Inicialización ---
+        async function initializeAppAndAuth() {
+            try {
+                // TU CONFIGURACIÓN DE FIREBASE
+                const firebaseConfig = {
+                  apiKey: "AIzaSyAKz2Ri-9TdvgPjJH2Kjvsf2RStqxrcXyY",
+                  authDomain: "equipos-3e38c.firebaseapp.com",
+                  projectId: "equipos-3e38c",
+                  storageBucket: "equipos-3e38c.appspot.com",
+                  messagingSenderId: "422791778054",
+                  appId: "1:422791778054:web:c3bad8eb944831b3a55887",
+                  measurementId: "G-KN2FGDZ6GG"
+                };
+
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                const auth = getAuth(app);
+                setLogLevel('debug');
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        console.log("Firebase Auth user detected:", user.uid);
+                        listenToProjects(); 
+                        const savedParticipant = localStorage.getItem(`pitch_app_participant_equipos-3e38c`);
+                        if (savedParticipant) {
+                            login(savedParticipant);
+                        } else {
+                            logout(); 
+                        }
+                    } else {
+                        console.log("No Firebase user, attempting to sign in...");
+                        try {
+                             await signInAnonymously(auth);
+                        } catch (authError) {
+                            console.error("Authentication failed:", authError);
+                            showToast("Fallo de autenticación. La app no funcionará.");
+                        }
+                    }
+                });
+
+            } catch (error) {
+                console.error("Error inicializando Firebase:", error);
+                showToast("No se pudo conectar con la base de datos.");
+            }
+        }
+
+        // --- Lógica de la Aplicación ---
+
+        function listenToProjects() {
+            if (!db) return;
+            const projectsCollection = collection(db, PROJECTS_PATH);
+            console.log("Intentando leer de la colección en la ruta:", projectsCollection.path);
+            
+            onSnapshot(projectsCollection, (snapshot) => {
+                allProjects = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                renderAllCards();
+            }, (error) => {
+                console.error("Error al obtener proyectos:", error);
+                showToast("Error al cargar los proyectos.");
+            });
+        }
+
+        function createProjectCard(project) {
+            const card = document.createElement('div');
+            card.className = 'bg-white rounded-xl shadow-lg p-5 flex flex-col space-y-4';
+            card.dataset.id = project.id;
+
+            const avgRating = (project.ratings && project.ratings.length > 0)
+                ? (project.ratings.reduce((a, b) => a + b, 0) / project.ratings.length).toFixed(1)
+                : 0;
+
+            const isLoggedIn = !!currentParticipant;
+            const isOwnProject = isLoggedIn && project.participants && project.participants.includes(currentParticipant);
+            const userHasVoted = isLoggedIn && project.voters && project.voters.includes(currentParticipant);
+            const userHasRated = isLoggedIn && project.raters && project.raters.includes(currentParticipant);
+
+            card.innerHTML = `
+                <div class="flex justify-between items-start">
+                    <div>
+                        <h3 class="text-xl font-bold text-gray-900">${project.name}</h3>
+                        <p class="text-sm text-gray-500">Equipo: ${project.team}</p>
+                    </div>
+                    <button class="delete-btn text-gray-400 hover:text-red-500 transition-colors" data-id="${project.id}"><i class="fas fa-trash"></i></button>
+                </div>
+                
+                <div class="border-t pt-3">
+                    <p class="text-xs font-semibold text-gray-600 mb-2">Participantes:</p>
+                    <div class="participants-list flex flex-wrap gap-1 mb-2 min-h-[24px]">
+                        ${project.participants && project.participants.length > 0 ? project.participants.map(p => `<span class="bg-indigo-100 text-indigo-800 text-xs font-medium px-2 py-0.5 rounded-full">${p}</span>`).join('') : '<p class="text-xs text-gray-400">Aún no hay participantes.</p>'}
+                    </div>
+                    <form class="add-participant-form flex gap-2">
+                        <input type="text" placeholder="Nuevo participante" required class="flex-grow text-sm px-2 py-1 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                        <button type="submit" class="bg-indigo-500 text-white px-3 py-1 text-sm font-semibold rounded-md hover:bg-indigo-600">Añadir</button>
+                    </form>
+                </div>
+
+                <div class="border-t pt-3">
+                    <p class="text-sm font-medium text-gray-700 mb-2">¿Compras este proyecto?</p>
+                    <div class="flex space-x-3">
+                        <button ${!isLoggedIn || userHasVoted || isOwnProject ? 'disabled' : ''} class="vote-btn flex-1 bg-green-500 text-white px-4 py-2 rounded-lg font-semibold flex items-center justify-center space-x-2 hover:bg-green-600 disabled:bg-gray-400 disabled:cursor-not-allowed" data-vote="compro"><i class="fas fa-thumbs-up"></i><span>Compro (${project.compro || 0})</span></button>
+                        <button ${!isLoggedIn || userHasVoted || isOwnProject ? 'disabled' : ''} class="vote-btn flex-1 bg-red-500 text-white px-4 py-2 rounded-lg font-semibold flex items-center justify-center space-x-2 hover:bg-red-600 disabled:bg-gray-400 disabled:cursor-not-allowed" data-vote="noCompro"><i class="fas fa-thumbs-down"></i><span>No Compro (${project.noCompro || 0})</span></button>
+                    </div>
+                    ${isOwnProject ? '<p class="text-xs text-center text-gray-500 mt-2">No puedes votar por tu propio proyecto.</p>' : ''}
+                    ${!isLoggedIn && !isOwnProject && project.participants?.length > 0 ? '<p class="text-xs text-center text-red-600 mt-2">Inicia sesión para votar</p>' : ''}
+                    ${userHasVoted ? '<p class="text-xs text-center text-indigo-600 mt-2">¡Gracias por tu voto!</p>' : ''}
+                </div>
+
+                <div class="border-t pt-3">
+                    <p class="text-sm font-medium text-gray-700 mb-2">Calificación final:</p>
+                    <div class="flex items-center justify-between">
+                        <div class="star-rating text-2xl ${!isLoggedIn || userHasRated || isOwnProject ? 'text-gray-400 cursor-not-allowed' : 'text-gray-300'}" data-id="${project.id}">
+                            ${[...Array(5)].map((_, i) => `<i class="fa-solid fa-star" style="color: ${i < Math.round(avgRating) ? '#f59e0b' : 'inherit'};" data-value="${i + 1}"></i>`).join('')}
+                        </div>
+                        <span class="font-bold text-xl text-amber-500">${avgRating}</span>
+                    </div>
+                     ${isOwnProject ? '<p class="text-xs text-center text-gray-500 mt-2">No puedes calificar tu propio proyecto.</p>' : ''}
+                     ${!isLoggedIn && !isOwnProject && project.participants?.length > 0 ? '<p class="text-xs text-center text-red-600 mt-2">Inicia sesión para calificar</p>' : ''}
+                     ${userHasRated ? '<p class="text-xs text-center text-indigo-600 mt-2">¡Gracias por calificar!</p>' : ''}
+                </div>
+            `;
+            
+            card.querySelector('.delete-btn').addEventListener('click', () => deleteProject(project.id));
+            card.querySelector('.add-participant-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const input = e.target.querySelector('input');
+                const participantName = input.value.trim();
+                if (participantName) {
+                    handleAddParticipant(project.id, participantName);
+                    input.value = '';
+                }
+            });
+
+            if(isLoggedIn && !isOwnProject) {
+                card.querySelectorAll('.vote-btn').forEach(button => button.addEventListener('click', (e) => handleVote(project.id, e.currentTarget.dataset.vote)));
+                if (!userHasRated) {
+                    card.querySelectorAll('.star-rating .fa-star').forEach(star => star.addEventListener('click', (e) => handleRating(project.id, parseInt(e.currentTarget.dataset.value))));
+                }
+            }
+            return card;
+        }
+
+        // --- Manejadores de Eventos de la Aplicación ---
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const selectedName = participantSelect.value;
+            if (selectedName) {
+                login(selectedName);
+            } else {
+                showToast("Por favor, selecciona un nombre.");
+            }
+        });
+
+        logoutBtn.addEventListener('click', logout);
+        showLoginBtn.addEventListener('click', showLoginScreen);
+        cancelLoginBtn.addEventListener('click', () => {
+            loginOverlay.classList.add('hidden');
+            loginOverlay.classList.remove('flex');
+        });
+
+        document.getElementById('add-project-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const projectNameInput = document.getElementById('project-name');
+            const teamNameInput = document.getElementById('team-name');
+            const projectName = projectNameInput.value.trim();
+            const teamName = teamNameInput.value.trim();
+
+            if (projectName && teamName && db) {
+                try {
+                    await addDoc(collection(db, PROJECTS_PATH), {
+                        name: projectName, team: teamName, participants: [], compro: 0, noCompro: 0, ratings: [], voters: [], raters: [], createdAt: new Date()
+                    });
+                    projectNameInput.value = '';
+                    teamNameInput.value = '';
+                    showToast("¡Proyecto añadido con éxito!");
+                } catch (error) {
+                    console.error("Error añadiendo proyecto: ", error);
+                    showToast("Error al guardar el proyecto.");
+                }
+            } else {
+                 showToast("Por favor, completa todos los campos.");
+            }
+        });
+
+        async function handleAddParticipant(projectId, participantName) {
+            if (!db) return;
+            const projectRef = doc(db, PROJECTS_PATH, projectId);
+            try {
+                await updateDoc(projectRef, { participants: arrayUnion(participantName) });
+                showToast("Participante añadido.");
+            } catch (error) {
+                console.error("Error al añadir participante:", error);
+                showToast("No se pudo añadir al participante.");
+            }
+        }
+
+        async function handleVote(projectId, voteType) {
+            if (!db || !currentParticipant) return;
+            const projectRef = doc(db, PROJECTS_PATH, projectId);
+            try {
+                const updateData = { voters: arrayUnion(currentParticipant) };
+                updateData[voteType] = increment(1);
+                await updateDoc(projectRef, updateData);
+                showToast("¡Voto registrado!");
+            } catch (error) {
+                console.error("Error al votar: ", error);
+                showToast("No se pudo registrar tu voto.");
+            }
+        }
+
+        async function handleRating(projectId, rating) {
+            if (!db || !currentParticipant) return;
+            const projectRef = doc(db, PROJECTS_PATH, projectId);
+             try {
+                await updateDoc(projectRef, {
+                    ratings: arrayUnion(rating),
+                    raters: arrayUnion(currentParticipant)
+                });
+                showToast("¡Calificación registrada!");
+            } catch (error) {
+                console.error("Error al calificar: ", error);
+                showToast("No se pudo registrar tu calificación.");
+            }
+        }
+
+        async function deleteProject(projectId) {
+            if (!db) return;
+            const projectRef = doc(db, PROJECTS_PATH, projectId);
+            try {
+                await deleteDoc(projectRef);
+                showToast("Proyecto eliminado.");
+            } catch (error) {
+                console.error("Error eliminando proyecto: ", error);
+                showToast("Error al eliminar el proyecto.");
+            }
+        }
+
+        // Iniciar la aplicación
+        initializeAppAndAuth();
+
+    </script>
+</body>
+</html>
